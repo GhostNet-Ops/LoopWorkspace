@@ -1,0 +1,54 @@
+name: Build Unsigned Loop IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build_unsigned:
+    name: Build Unsigned IPA for Sideloading
+    runs-on: xcode-27
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Apply local patches if present
+        run: |
+          if ls ./patches/* &> /dev/null; then
+            git apply ./patches/* --allow-empty -v --whitespace=fix
+          fi
+
+      - name: Build unsigned Loop.app
+        run: |
+          WORKSPACE=$(find . -maxdepth 2 -name "*.xcworkspace" | head -n 1)
+          echo "Using workspace: $WORKSPACE"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "Loop" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Loop.ipa
+        run: |
+          APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -name "Loop.app" | head -n 1)
+          echo "Found app at: $APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa_build/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa_build/Payload/"
+          mkdir -p "$RUNNER_TEMP/output"
+          cd "$RUNNER_TEMP/ipa_build"
+          zip -r -y "$RUNNER_TEMP/output/Loop.ipa" Payload
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Unsigned-Loop-IPA
+          path: ${{ runner.temp }}/output/Loop.ipa
